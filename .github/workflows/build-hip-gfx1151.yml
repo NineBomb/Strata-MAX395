@@ -1,0 +1,56 @@
+name: Build Strata HIP engine (gfx1151, UMA free-RAM fix)
+
+# Put this file in: .github/workflows/build-hip-gfx1151.yml
+# It builds ONLY the gfx1151 (Strix Halo / Radeon 8060S) engine with the #2836
+# Windows UMA expert-cache fix applied, and uploads the zip as an artifact.
+
+on:
+  workflow_dispatch:          # manual run from the Actions tab
+  push:
+    branches: [fix/uma-windows-gfx1151]
+
+jobs:
+  build:
+    runs-on: windows-latest   # VS2022 Enterprise + MSVC x64, CMake, Ninja, Python 3.12, git are preinstalled
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: fix/uma-windows-gfx1151   # the branch containing the patch
+
+      - name: Show toolchain (sanity check)
+        shell: cmd
+        run: |
+          where cl
+          where cmake
+          where ninja
+          py -3 --version
+          git --version
+
+      - name: Build HIP engine for gfx1151
+        shell: cmd
+        env:
+          STRATA_HIP_ARCHS: gfx1151
+          STRATA_NO_VISION: "1"
+          STRATA_NO_SPLIT: "1"
+        run: |
+          call terminal\tools\hip\build_windows.bat
+          if errorlevel 1 exit /b 1
+
+      - name: Include gfx1151 hipBLASLt tuning table
+        shell: cmd
+        run: |
+          rem A hand-built engine has no tuning table; copy the gfx1151 one beside the zip
+          rem so prompt GEMMs do not fall back to plain hipBLAS (prefill would slow down).
+          copy /Y terminal\tools\hip\gfx1151-hipblaslt-100500.txt dist\
+
+      - name: Upload engine zip + tuning table
+        uses: actions/upload-artifact@v4
+        with:
+          name: strata-hip-gfx1151-uma-fix
+          path: |
+            dist\strata-windows-x64-hip.zip
+            dist\gfx1151-hipblaslt-100500.txt
+          if-no-files-found: error
+          retention-days: 30
