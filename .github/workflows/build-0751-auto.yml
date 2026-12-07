@@ -1,9 +1,8 @@
 name: Build Strata HIP gfx1151 0.1.75.1 + UMA fix (auto-patch)
 
-# Pure-web, self-contained: checks out the EXACT commit of the official 0.1.75.1
-# engine (ecd2427a19c2), applies the Windows UMA expert-cache fix automatically
-# with a Python script, builds, and uploads the zip + tuning table.
-# You only need to paste this file into .github/workflows/ on ANY branch and run it.
+# Self-contained: checkout main (which has this workflow + the patch script),
+# save the script, switch the source tree to the official 0.1.75.1 commit
+# (ecd2427a19c2), restore the script, apply the UMA fix, build, upload.
 
 on:
   workflow_dispatch:
@@ -13,22 +12,37 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - name: Checkout official 0.1.75.1 engine source
+      # 1. Full history so the old commit is available
+      - name: Checkout repo (main, full history)
         uses: actions/checkout@v4
         with:
-          ref: ecd2427a19c2   # exact source commit of the official strata-q4-lite 0.1.75.1 package
+          ref: main
+          fetch-depth: 0          # <-- key fix: ecd2427a is an old commit, not a branch tip
 
+      # 2. Save patch script outside the tree, then switch source to 0.1.75.1
+      - name: Switch source to official 0.1.75.1 (ecd2427a19c2)
+        shell: bash
+        run: |
+          cp tools/apply_uma_fix.py "$RUNNER_TEMP/apply_uma_fix.py"
+          git checkout ecd2427a19c254c3d8a15184c368dc3c2af7bb2c
+          cp "$RUNNER_TEMP/apply_uma_fix.py" tools/apply_uma_fix.py
+          echo "--- HEAD is now: $(git rev-parse --short HEAD)"
+          grep -n "project(strata VERSION" engine/CMakeLists.txt | head -1
+
+      # 3. Verify baseline version
       - name: Verify baseline version is 0.1.75.1
         shell: cmd
         run: |
           findstr /c:"project(strata VERSION 0.1.75.1" engine\CMakeLists.txt
           if errorlevel 1 (echo WRONG BASELINE VERSION & exit /b 1)
 
+      # 4. Apply the UMA fix
       - name: Apply Windows UMA expert-cache fix
         shell: cmd
         run: |
           py -3 tools\apply_uma_fix.py
 
+      # 5. Build
       - name: Build HIP engine for gfx1151
         shell: cmd
         env:
