@@ -1,0 +1,55 @@
+name: Build Strata HIP gfx1151 0.1.75.1 + UMA fix (auto-patch)
+
+# Pure-web, self-contained: checks out the EXACT commit of the official 0.1.75.1
+# engine (ecd2427a19c2), applies the Windows UMA expert-cache fix automatically
+# with a Python script, builds, and uploads the zip + tuning table.
+# You only need to paste this file into .github/workflows/ on ANY branch and run it.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout official 0.1.75.1 engine source
+        uses: actions/checkout@v4
+        with:
+          ref: ecd2427a19c2   # exact source commit of the official strata-q4-lite 0.1.75.1 package
+
+      - name: Verify baseline version is 0.1.75.1
+        shell: cmd
+        run: |
+          findstr /c:"project(strata VERSION 0.1.75.1" engine\CMakeLists.txt
+          if errorlevel 1 (echo WRONG BASELINE VERSION & exit /b 1)
+
+      - name: Apply Windows UMA expert-cache fix
+        shell: cmd
+        run: |
+          py -3 tools\apply_uma_fix.py
+
+      - name: Build HIP engine for gfx1151
+        shell: cmd
+        env:
+          STRATA_HIP_ARCHS: gfx1151
+          STRATA_NO_VISION: "1"
+          STRATA_NO_SPLIT: "1"
+        run: |
+          call terminal\tools\hip\build_windows.bat
+          if errorlevel 1 exit /b 1
+
+      - name: Include gfx1151 hipBLASLt tuning table
+        shell: cmd
+        run: |
+          copy /Y terminal\tools\hip\gfx1151-hipblaslt-100500.txt dist\
+
+      - name: Upload engine zip + tuning table
+        uses: actions/upload-artifact@v4
+        with:
+          name: strata-hip-gfx1151-0751-uma-fix
+          path: |
+            dist\strata-windows-x64-hip.zip
+            dist\gfx1151-hipblaslt-100500.txt
+          if-no-files-found: error
+          retention-days: 30
